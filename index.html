@@ -20,7 +20,7 @@
 var SUP_URL='https://gropoasfiotssynyfenh.supabase.co';
 var SUP_KEY='sb_publishable_LJ4nc16kTTuWegHNyaLumA_o4eAiMXj';
 var sb = window.supabase.createClient(SUP_URL, SUP_KEY);
-var me=null; var prof=null;
+var me=null; var prof={username:'عميل',wallet_balance:0,total_added:0,total_spent:0};
 function hideAll(){document.getElementById('v-home').classList.add('hidden');document.getElementById('v-auth').classList.add('hidden');document.getElementById('v-app').classList.add('hidden');}
 function showHome(){hideAll();document.getElementById('v-home').classList.remove('hidden');window.scrollTo(0,0);}
 function showAuth(){hideAll();document.getElementById('v-auth').classList.remove('hidden');window.scrollTo(0,0);}
@@ -32,15 +32,15 @@ async function doSignup(){
  var msg=document.getElementById('authMsg'); msg.innerText='جاري إنشاء الحساب...';
  var em=document.getElementById('email').value.trim();
  var pw=document.getElementById('pass').value;
- var un=document.getElementById('uname').value;
- var ph=document.getElementById('phone').value;
+ var un=document.getElementById('uname').value||'عميل';
+ var ph=document.getElementById('phone').value||'';
  if(!em||!pw){msg.innerText='اكتب الايميل والباسورد';return;}
  if(pw.length<6){msg.innerText='الباسورد لازم 6 حروف';return;}
  try{
   var r=await sb.auth.signUp({email:em,password:pw});
   if(r.error){msg.innerText='خطأ: '+r.error.message;return;}
   var u=r.data.user;
-  if(u){var ins=await sb.from('profiles').insert({id:u.id,username:un,phone:ph}); if(ins.error){msg.innerText='اتعمل الحساب بس مشكلة بروفايل: '+ins.error.message;return;} msg.innerText='اتعمل الحساب ✅ دوس دخول';}
+  if(u){var ins=await sb.from('profiles').insert({id:u.id,username:un,phone:ph}); if(ins.error){console.log(ins.error);} msg.innerText='اتعمل الحساب ✅ دوس دخول';}
   else{msg.innerText='اتعمل الحساب، دوس دخول';}
  }catch(e){msg.innerText='خطأ: '+e.message;}
 }
@@ -51,20 +51,28 @@ async function doLogin(){
  try{var r=await sb.auth.signInWithPassword({email:em,password:pw}); if(r.error){msg.innerText='خطأ: '+r.error.message;return;} me=r.data.user; await loadProfile();}catch(e){msg.innerText='خطأ: '+e.message;}
 }
 async function loadProfile(){
+ prof={username:'عميل',wallet_balance:0,total_added:0,total_spent:0};
  try{
-  var p=await sb.from('profiles').select('*').eq('id',me.id).single();
-  prof=p.data;
-  if(!prof){var un=document.getElementById('uname').value||'عميل'; var ph=document.getElementById('phone').value||''; await sb.from('profiles').insert({id:me.id,username:un,phone:ph}); var p2=await sb.from('profiles').select('*').eq('id',me.id).single(); prof=p2.data;}
-  showApp();
-  document.getElementById('hello').innerText='أهلاً '+(prof.username||'');
-  document.getElementById('bal').innerText=prof.wallet_balance||0;
-  document.getElementById('added').innerText=prof.total_added||0;
-  document.getElementById('spent').innerText=prof.total_spent||0;
+  var p=await sb.from('profiles').select('*').eq('id',me.id).maybeSingle();
+  if(p.data){prof=p.data;}
+  else{
+    var un=document.getElementById('uname').value||'عميل'; var ph=document.getElementById('phone').value||'';
+    await sb.from('profiles').insert({id:me.id,username:un,phone:ph});
+    var p2=await sb.from('profiles').select('*').eq('id',me.id).maybeSingle();
+    if(p2.data){prof=p2.data;}
+  }
+ }catch(e){console.log('profile load',e);}
+ showApp();
+ document.getElementById('hello').innerText='أهلاً '+(prof.username||'عميل');
+ document.getElementById('bal').innerText=prof.wallet_balance||0;
+ document.getElementById('added').innerText=prof.total_added||0;
+ document.getElementById('spent').innerText=prof.total_spent||0;
+ try{
   var o=await sb.from('orders').select('*').eq('user_id',me.id).order('created_at',{ascending:false});
   document.getElementById('orders').innerHTML=(o.data||[]).map(function(x){return '<p>'+x.service+' • '+x.quantity+' • '+x.price+'ج • '+x.status+'</p>';}).join('')||'مفيش طلبات';
   var py=await sb.from('payments').select('*').eq('user_id',me.id).order('created_at',{ascending:false});
   document.getElementById('pays').innerHTML=(py.data||[]).map(function(x){return '<p>'+x.amount+'ج • '+x.status+'</p>';}).join('')||'مفيش شحنات';
- }catch(e){alert('خطأ تحميل: '+e.message);}
+ }catch(e){console.log(e);}
 }
 async function doLogout(){await sb.auth.signOut(); location.reload();}
 async function doDeposit(){
@@ -74,7 +82,7 @@ async function doDeposit(){
  var up=await sb.storage.from('receipts').upload(name,f); if(up.error){m.innerText=up.error.message;return;}
  var pub=sb.storage.from('receipts').getPublicUrl(name).data.publicUrl;
  var ins=await sb.from('payments').insert({user_id:me.id,amount:a,receipt_url:pub,status:'pending'});
- m.innerText=ins.error?ins.error.message:'تم استلام طلب الشحن'; loadProfile();
+ m.innerText=ins.error?ins.error.message:'تم استلام طلب الشحن ✅'; loadProfile();
 }
 async function doOrder(){
  var m=document.getElementById('ordMsg'); var q=Number(document.getElementById('qty').value); var pr=q*0.5; var lk=document.getElementById('link').value;
@@ -89,7 +97,7 @@ async function loadAdmin(){
  var el=document.getElementById('admin');
  el.innerHTML=(p.data||[]).map(function(x){return '<div style="border:1px solid #334155;border-radius:12px;padding:12px;margin:8px 0"><p>'+x.amount+'ج</p>'+(x.receipt_url?'<img src="'+x.receipt_url+'">':'')+'<button class="btn btn-g" onclick="approvePay(\''+x.id+'\',\''+x.user_id+'\','+x.amount+')">قبول</button> <button class="btn" style="background:#ef4444;color:#fff" onclick="rejectPay(\''+x.id+'\')">رفض</button></div>';}).join('')||'مفيش طلبات';
 }
-async function approvePay(id,uid,amt){var pr=(await sb.from('profiles').select('*').eq('id',uid).single()).data; await sb.from('payments').update({status:'approved'}).eq('id',id); await sb.from('profiles').update({wallet_balance:(pr.wallet_balance||0)+amt,total_added:(pr.total_added||0)+amt}).eq('id',uid); alert('تم الشحن'); loadAdmin(); loadProfile();}
+async function approvePay(id,uid,amt){var pr=(await sb.from('profiles').select('*').eq('id',uid).maybeSingle()).data||{wallet_balance:0,total_added:0}; await sb.from('payments').update({status:'approved'}).eq('id',id); await sb.from('profiles').update({wallet_balance:(pr.wallet_balance||0)+amt,total_added:(pr.total_added||0)+amt}).eq('id',uid); alert('تم الشحن'); loadAdmin(); loadProfile();}
 async function rejectPay(id){await sb.from('payments').update({status:'rejected'}).eq('id',id); loadAdmin();}
 sb.auth.getSession().then(function(s){if(s.data.session){me=s.data.session.user; loadProfile();}});
 </script></body></html>
